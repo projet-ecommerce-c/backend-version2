@@ -1,0 +1,20 @@
+{
+	"folders": [
+		{
+			"path": ".."
+		},
+		{
+			"path": "../../../Downloads/Ecommerce.Api-admin/Ecommerce.Api/Dtos"
+		},
+		{
+			"path": "../../../Downloads/Ecommerce.Api-admin/Ecommerce.Api/Models"
+		},
+		{
+			"path": "../../../Downloads/Ecommerce.Api-admin/Ecommerce.Api/Services"
+		},
+		{
+			"path": "../../../Downloads/Ecommerce.Api-admin/Ecommerce.Api/wwwroot"
+		}
+	],
+	"settings": {}
+}

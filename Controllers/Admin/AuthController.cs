@@ -24,7 +24,41 @@ public class AuthController(AppDbContext db, JwtService jwt) : ControllerBase
 
         return Ok(new AuthResponse(jwt.GenerateToken(admin, "Admin"), ToDto(admin)));
     }
+    
+    [HttpPost("register")]
+[AllowAnonymous]
+public async Task<IActionResult> Register(RegisterAdminRequest req)
+{
+    var email = req.Email.Trim().ToLowerInvariant();
 
+    // Vérifier si l'email existe déjà
+    var exists = await db.Utilisateurs
+        .AnyAsync(u => u.Email.ToLower() == email);
+
+    if (exists)
+        return Conflict(new { message = "Cet email existe déjà." });
+
+    // Créer le nouvel administrateur
+    var admin = new Administrateur
+    {
+        Nom = req.Nom.Trim(),
+        Prenom = req.Prenom.Trim(),
+        Email = email,
+        Telephone = req.Telephone?.Trim(),
+        MotDePasseHash = BCrypt.Net.BCrypt.HashPassword(req.Password)
+    };
+
+    db.Administrateurs.Add(admin);
+
+    await db.SaveChangesAsync();
+
+    return Ok(new
+    {
+        message = "Administrateur créé avec succès.",
+        id = admin.Id,
+        email = admin.Email
+    });
+}
     [HttpGet("me")]
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<AdminProfilDto>> Me()

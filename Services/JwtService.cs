@@ -20,8 +20,8 @@ public class JwtService(IConfiguration config)
                 new Claim(ClaimTypes.Role, role)
             }),
             Expires = DateTime.UtcNow.AddHours(int.Parse(config["Jwt:ExpireHours"] ?? "8")),
-            Issuer = config["Jwt:Issuer"],
-            Audience = config["Jwt:Audience"],
+            Issuer = config["Jwt:Issuer"] ?? "EcommerceApi",
+Audience = config["Jwt:Audience"] ?? "EcommerceClient",
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256)
         };
         return new JsonWebTokenHandler().CreateToken(descriptor);

@@ -28,6 +28,9 @@ builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // --- Authentification JWT ---
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "EcommerceApi";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "EcommerceClient";
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -37,20 +40,22 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
-
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(jwtKey)
-            ),
-
-            NameClaimType = ClaimTypes.NameIdentifier,
-            RoleClaimType = ClaimTypes.Role,
-
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnAuthenticationFailed = ctx =>
+            {
+                ctx.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("JWT").LogWarning("Token rejeté : {Message}", ctx.Exception.Message);
+                return Task.CompletedTask;
+            }
+        };
     });
+    
 builder.Services.AddAuthorization();
 
 // --- CORS (frontend React) ---
@@ -101,7 +106,17 @@ app.UseStaticFiles();   // sert wwwroot/images/...
 app.UseCors("frontend");
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/api/test-db", async (AppDbContext db) =>
+{
+    var connected = await db.Database.CanConnectAsync();
 
+    return Results.Ok(new
+    {
+        success = connected,
+        database = "PostgreSQL Neon",
+        message = "Database connection successful"
+    });
+});
 app.MapControllers();
 
 if (app.Environment.IsDevelopment())

@@ -23,3 +23,19 @@ public class ChangePasswordRequest
 
 public record AdminProfilDto(int Id, string Nom, string Prenom, string Email, string? Telephone);
 public record AuthResponse(string Token, AdminProfilDto Profil);
+public class RegisterAdminRequest
+{
+    [Required]
+    public string Nom { get; set; } = string.Empty;
+
+    [Required]
+    public string Prenom { get; set; } = string.Empty;
+
+    [Required, EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, MinLength(8)]
+    public string Password { get; set; } = string.Empty;
+
+    public string? Telephone { get; set; }
+}

@@ -1,3 +1,4 @@
+using Ecommerce.Api.Services.AI;
 using System.Text;
 using System.Text.Json.Serialization;
 using Ecommerce.Api.Data;
@@ -7,21 +8,55 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
+using Npgsql;
+using Pgvector;
+using Pgvector.EntityFrameworkCore;
 using System.Security.Claims;
 var builder = WebApplication.CreateBuilder(args);
 
 var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? throw new InvalidOperationException("ConnectionStrings:Default manquante (voir README : user-secrets).");
+    ?? throw new InvalidOperationException("ConnectionStrings:Default manquante (ylzem tkoun mawjouda fil user-secrets).");
 var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException("Jwt:Key manquante (voir README : user-secrets, 32 caractères minimum).");
+    ?? throw new InvalidOperationException("Jwt:Key manquante ( user-secrets, 32 caractères minimum).");
 
-// --- Base de données (Neon / PostgreSQL) ---
+
+
+
+
+
+// --- Base de données (PostgreSQL) ---
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure())
-           .UseSnakeCaseNamingConvention());
+    options.UseNpgsql(connectionString, npgsql =>
+    {
+        npgsql.EnableRetryOnFailure();
+        npgsql.UseVector();
+    })
+    .UseSnakeCaseNamingConvention());
+
+// PostgreSQL + pgvector
+// --- PostgreSQL + pgvector ---
+var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
+dataSourceBuilder.UseVector();
+
+var vectorDataSource = dataSourceBuilder.Build();
+
+builder.Services.AddSingleton(vectorDataSource);
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(vectorDataSource, npgsql =>
+    {
+        npgsql.EnableRetryOnFailure();
+        npgsql.UseVector();
+    })
+    .UseSnakeCaseNamingConvention());
 
 // --- Services ---
 builder.Services.AddScoped<JwtService>();
+builder.Services.AddScoped<CategoryEmbeddingService>();
+builder.Services.AddScoped<ProductEmbeddingService>();
+builder.Services.AddScoped<ProductCategoryMatcher>();
+builder.Services.AddScoped<ProductSearchQueryAnalyzer>();
+builder.Services.AddScoped<ProductSemanticSearchService>();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddControllers()
@@ -83,6 +118,21 @@ builder.Services.AddOpenApi(options =>
         });
         return Task.CompletedTask;
     });
+});
+
+builder.Services.AddHttpClient<OllamaClient>(client =>
+{
+    var baseUrl = builder.Configuration[
+        "AI:Ollama:BaseUrl"
+    ] ?? "http://localhost:11434";
+
+    client.BaseAddress = new Uri(baseUrl);
+
+    client.Timeout = TimeSpan.FromSeconds(
+        builder.Configuration.GetValue<int>(
+            "AI:Ollama:TimeoutSeconds", 120
+        )
+    );
 });
 
 var app = builder.Build();

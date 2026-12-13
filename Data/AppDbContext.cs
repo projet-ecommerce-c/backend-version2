@@ -18,7 +18,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Commande> Commandes => Set<Commande>();
     public DbSet<LigneCommande> LignesCommande => Set<LigneCommande>();
     public DbSet<Paiement> Paiements => Set<Paiement>();
+    public DbSet<ProduitEmbedding> ProduitEmbeddings
+    => Set<ProduitEmbedding>();
 
+public DbSet<CategorieEmbedding> CategorieEmbeddings
+    => Set<CategorieEmbedding>();
     protected override void OnModelCreating(ModelBuilder b)
     {
         // Héritage : table par type (utilisateurs / clients / administrateurs)
@@ -89,5 +93,53 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(p => p.Commande).WithOne(c => c.Paiement)
                 .HasForeignKey<Paiement>(p => p.CommandeId).OnDelete(DeleteBehavior.Cascade);
         });
+        // Embeddings des produits
+b.Entity<ProduitEmbedding>(e =>
+{
+    e.ToTable("produit_emb");
+
+    e.HasKey(x => x.Id);
+
+    e.HasIndex(x => x.ProduitId).IsUnique();
+
+    e.Property(x => x.Embedding)
+        .HasColumnType("vector(1024)");
+
+    e.Property(x => x.ModelName)
+        .HasMaxLength(100);
+
+    e.Property(x => x.SourceHash)
+        .HasMaxLength(64);
+
+    e.HasOne(x => x.Produit)
+        .WithMany()
+        .HasForeignKey(x => x.ProduitId)
+        .OnDelete(DeleteBehavior.Cascade);
+});
+
+// Embeddings des catégories
+b.Entity<CategorieEmbedding>(e =>
+{
+    e.ToTable("categorie_emb");
+
+    e.HasKey(x => x.Id);
+
+    e.HasIndex(x => x.CategorieId).IsUnique();
+
+    e.Property(x => x.Embedding)
+        .HasColumnType("vector(1024)");
+
+    e.Property(x => x.ModelName)
+        .HasMaxLength(100);
+
+    e.Property(x => x.SourceHash)
+        .HasMaxLength(64);
+
+    e.HasOne(x => x.Categorie)
+        .WithMany()
+        .HasForeignKey(x => x.CategorieId)
+        .OnDelete(DeleteBehavior.Cascade);
+});
     }
+
 }

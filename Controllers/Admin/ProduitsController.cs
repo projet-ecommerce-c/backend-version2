@@ -6,13 +6,17 @@ using Ecommerce.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-
+using Ecommerce.Api.Services.AI;
 namespace Ecommerce.Api.Controllers.Admin;
 
 [ApiController]
 [Authorize(Roles = "Admin")]
 [Route("api/admin/produits")]
-public class ProduitsController(AppDbContext db, IWebHostEnvironment env) : ControllerBase
+public class ProduitsController(
+    AppDbContext db,
+    IWebHostEnvironment env,
+    ProductEmbeddingService productEmbeddingService,
+    ILogger<ProduitsController> logger) : ControllerBase
 {
     private static readonly string[] ExtensionsAutorisees = [".jpg", ".jpeg", ".png", ".webp"];
 
@@ -61,49 +65,123 @@ public class ProduitsController(AppDbContext db, IWebHostEnvironment env) : Cont
         return dto is null ? NotFound() : Ok(dto);
     }
 
-    [HttpPost]
-    public async Task<ActionResult<ProduitDto>> Create(ProduitRequest req)
+
+    
+[HttpPost]
+public async Task<ActionResult<ProduitDto>> Create(
+    ProduitRequest req,
+    CancellationToken cancellationToken)
+{
+    if (!await db.Categories.AnyAsync(
+        c => c.Id == req.CategorieId,
+        cancellationToken))
     {
-        if (!await db.Categories.AnyAsync(c => c.Id == req.CategorieId))
-            return Problem(title: "Catégorie introuvable.", statusCode: StatusCodes.Status400BadRequest);
-
-        var produit = new Produit
-        {
-            Nom = req.Nom.Trim(),
-            Description = req.Description?.Trim(),
-            QuantiteDisponible = req.QuantiteDisponible,
-            Prix = req.Prix,
-            Image = req.Image?.Trim(),
-            CategorieId = req.CategorieId,
-            AdministrateurId = User.GetUserId()
-        };
-        db.Produits.Add(produit);
-        await db.SaveChangesAsync();
-
-        var dto = await db.Produits.AsNoTracking().Where(p => p.Id == produit.Id).Select(ToDto).FirstAsync();
-        return CreatedAtAction(nameof(GetById), new { id = produit.Id }, dto);
+        return Problem(
+            title: "Catégorie introuvable.",
+            statusCode: StatusCodes.Status400BadRequest);
     }
 
-    [HttpPut("{id:int}")]
-    public async Task<ActionResult<ProduitDto>> Update(int id, ProduitRequest req)
+    var produit = new Produit
     {
-        var produit = await db.Produits.FirstOrDefaultAsync(p => p.Id == id);
-        if (produit is null) return NotFound();
+        Nom = req.Nom.Trim(),
+        Description = req.Description?.Trim(),
+        QuantiteDisponible = req.QuantiteDisponible,
+        Prix = req.Prix,
+        Image = req.Image?.Trim(),
+        CategorieId = req.CategorieId,
+        AdministrateurId = User.GetUserId()
+    };
 
-        if (!await db.Categories.AnyAsync(c => c.Id == req.CategorieId))
-            return Problem(title: "Catégorie introuvable.", statusCode: StatusCodes.Status400BadRequest);
+    db.Produits.Add(produit);
 
-        produit.Nom = req.Nom.Trim();
-        produit.Description = req.Description?.Trim();
-        produit.QuantiteDisponible = req.QuantiteDisponible;
-        produit.Prix = req.Prix;
-        produit.Image = req.Image?.Trim() ?? produit.Image;
-        produit.CategorieId = req.CategorieId;
-        await db.SaveChangesAsync();
+    // 1. Enregistrer le produit
+    await db.SaveChangesAsync(cancellationToken);
 
-        var dto = await db.Produits.AsNoTracking().Where(p => p.Id == id).Select(ToDto).FirstAsync();
-        return Ok(dto);
+    // 2. Générer automatiquement les embeddings
+    try
+    {
+        var result = await productEmbeddingService.IndexAllAsync(
+            cancellationToken);
+
+        logger.LogInformation(
+            "Indexation AI après création du produit {ProduitId}. Résultat : {Result}",
+            produit.Id,
+            result);
     }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Impossible de générer l'embedding du produit {ProduitId}",
+            produit.Id);
+    }
+
+    // 3. Retourner le produit à React
+    var dto = await db.Produits
+        .AsNoTracking()
+        .Where(p => p.Id == produit.Id)
+        .Select(ToDto)
+        .FirstAsync(cancellationToken);
+
+    return CreatedAtAction(
+        nameof(GetById),
+        new { id = produit.Id },
+        dto);
+}
+
+
+    
+[HttpPut("{id:int}")]
+public async Task<ActionResult<ProduitDto>> Update(
+    int id,
+    ProduitRequest req,
+    CancellationToken cancellationToken)
+{
+    var produit = await db.Produits
+        .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+    if (produit is null)
+        return NotFound();
+
+    if (!await db.Categories.AnyAsync(
+        c => c.Id == req.CategorieId,
+        cancellationToken))
+    {
+        return Problem(
+            title: "Catégorie introuvable.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    produit.Nom = req.Nom.Trim();
+    produit.Description = req.Description?.Trim();
+    produit.QuantiteDisponible = req.QuantiteDisponible;
+    produit.Prix = req.Prix;
+    produit.Image = req.Image?.Trim() ?? produit.Image;
+    produit.CategorieId = req.CategorieId;
+
+    await db.SaveChangesAsync(cancellationToken);
+
+    // Actualiser l'embedding si le texte descriptif a changé
+    try
+    {
+        await productEmbeddingService.IndexAllAsync(cancellationToken);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Erreur lors de l'actualisation de l'embedding du produit {ProduitId}",
+            id);
+    }
+
+    var dto = await db.Produits
+        .AsNoTracking()
+        .Where(p => p.Id == id)
+        .Select(ToDto)
+        .FirstAsync(cancellationToken);
+
+    return Ok(dto);
+}
 
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)

@@ -25,7 +25,7 @@ public abstract class Utilisateur
     public string MotDePasseHash { get; set; } = "";
 
     [Phone(ErrorMessage = "Numéro de téléphone invalide.")]
-    [StringLength(20)]
+    [StringLength(8, MinimumLength = 8, ErrorMessage = "Le numéro de téléphone doit contenir exactement 8 chiffres.")]
     public string? Telephone { get; set; }
 }
 

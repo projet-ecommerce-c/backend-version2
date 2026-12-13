@@ -58,23 +58,48 @@ public class DashboardController(AppDbContext db) : ControllerBase
     }
 
     /// <summary>Produits les plus vendus (par quantité).</summary>
-    [HttpGet("top-produits")]
-    public async Task<ActionResult<IReadOnlyList<TopProduitDto>>> TopProduits([FromQuery] int limit = 5)
-    {
-        limit = Math.Clamp(limit, 1, 50);
+    /// <summary>Produits les plus vendus (par quantité).</summary>
+[HttpGet("top-produits")]
+public async Task<ActionResult<IReadOnlyList<TopProduitDto>>> TopProduits(
+    [FromQuery] int limit = 5)
+{
+    limit = Math.Clamp(limit, 1, 50);
 
-        var top = await db.LignesCommande.AsNoTracking()
-            .Where(l => StatutsVente.Contains(l.Commande.Statut))
-            .GroupBy(l => new { l.ProduitId, l.Produit.Nom })
-            .Select(g => new TopProduitDto(
-                g.Key.ProduitId, g.Key.Nom, g.Sum(l => l.Quantite), g.Sum(l => l.Quantite * l.PrixUnitaire)))
-            .OrderByDescending(x => x.QuantiteVendue)
-            .Take(limit)
-            .ToListAsync();
+    var rows = await db.LignesCommande
+        .AsNoTracking()
+        .Where(l => StatutsVente.Contains(l.Commande.Statut))
+        .GroupBy(l => l.ProduitId)
+        .Select(g => new
+        {
+            ProduitId = g.Key,
+            QuantiteVendue = g.Sum(l => l.Quantite),
+            ChiffreAffaires = g.Sum(l => (decimal)l.Quantite * l.PrixUnitaire)
+        })
+        .OrderByDescending(x => x.QuantiteVendue)
+        .Take(limit)
+        .ToListAsync();
 
-        return Ok(top);
-    }
+    var ids = rows.Select(x => x.ProduitId).ToList();
 
+    var noms = await db.Produits
+        .AsNoTracking()
+        .Where(p => ids.Contains(p.Id))
+        .Select(p => new
+        {
+            p.Id,
+            p.Nom
+        })
+        .ToDictionaryAsync(p => p.Id, p => p.Nom);
+
+    var top = rows.Select(x => new TopProduitDto(
+        x.ProduitId,
+        noms.GetValueOrDefault(x.ProduitId, "Produit supprimé"),
+        x.QuantiteVendue,
+        x.ChiffreAffaires
+    )).ToList();
+
+    return Ok(top);
+}
     /// <summary>Stocks : produits disponibles / en rupture + liste des stocks faibles (seuil configurable).</summary>
     [HttpGet("stocks")]
     public async Task<ActionResult<StocksDto>> Stocks([FromQuery] int seuil = 5)
